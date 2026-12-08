@@ -1,0 +1,53 @@
+# Builds the wells data from Google Drive and publishes the app on GitHub Pages.
+# Settings → Pages → Source must be "GitHub Actions".
+name: Update data & deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 * * * *'      # every hour – deploys only if the DB on Drive changed
+  workflow_dispatch:          # "Run workflow" button for an immediate update
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.data.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: pages
+        uses: actions/configure-pages@v5
+      - id: data
+        name: Download DB from Google Drive & build well files
+        run: node tools/build-data.mjs
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          FORCE: ${{ github.event_name != 'schedule' }}
+      - if: steps.data.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
